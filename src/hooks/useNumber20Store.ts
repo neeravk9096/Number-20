@@ -17,8 +17,10 @@ import {
   ensurePlayerProvisioned,
   fetchAllUsersForAdmin,
   fetchRecentAdminLogs,
+  fetchRecentDonationsForAdmin,
   fetchRoundPredictionsForAdmin,
   grantVirtualPointsInFirestore,
+  updateDonationStatusInFirestore,
   mapPredictionDoc,
   mapPublicProfileDoc,
   mapResultDoc,
@@ -50,6 +52,7 @@ import { digestHexToWinningNumber } from '../lib/gameRules';
 import type {
   AccountStatus,
   AdminLogEntry,
+  DonationRecord,
   GameRound,
   PredictionRecord,
   PublicPlayerProfile,
@@ -103,6 +106,7 @@ export function useNumber20Store() {
   const [cloudTransactions, setCloudTransactions] = useState<WalletTransaction[]>([]);
   const [cloudUsers, setCloudUsers] = useState<UserProfile[]>([]);
   const [cloudAdminLogs, setCloudAdminLogs] = useState<AdminLogEntry[]>([]);
+  const [cloudDonations, setCloudDonations] = useState<DonationRecord[]>([]);
   const [cloudRoundPredictions, setCloudRoundPredictions] = useState<PredictionRecord[]>([]);
 
   const [sandbox, setSandbox] = useState<LocalSandboxState>(() => loadSandbox());
@@ -146,6 +150,7 @@ export function useNumber20Store() {
         setIsAdmin(false);
         setCloudUsers([]);
         setCloudAdminLogs([]);
+        setCloudDonations([]);
         setCloudRoundPredictions([]);
         setAuthReady(true);
         return;
@@ -288,12 +293,14 @@ export function useNumber20Store() {
     async (selectedRoundId?: string) => {
       if (!isCloudMode || !verifiedAdmin) return;
       try {
-        const [users, logs] = await Promise.all([
+        const [users, logs, donations] = await Promise.all([
           fetchAllUsersForAdmin(),
           fetchRecentAdminLogs(),
+          fetchRecentDonationsForAdmin(),
         ]);
         setCloudUsers(users);
         setCloudAdminLogs(logs);
+        setCloudDonations(donations);
         if (selectedRoundId) {
           const rPreds = await fetchRoundPredictionsForAdmin(selectedRoundId);
           setCloudRoundPredictions(rPreds);
@@ -939,6 +946,33 @@ export function useNumber20Store() {
     [isCloudMode, verifiedAdmin, player, refreshAdminData],
   );
 
+  const updateDonationStatus = useCallback(
+    async (donation: DonationRecord, nextStatus: 'verified' | 'not_received') => {
+      if (!verifiedAdmin || !isCloudMode) {
+        setNotice({ type: 'error', text: 'Access denied. Verified administrator sign-in required.' });
+        return;
+      }
+      setBusyAction(`donation-${donation.donationId}`);
+      try {
+        await updateDonationStatusInFirestore({
+          donation,
+          nextStatus,
+          actor: player,
+        });
+        await refreshAdminData();
+        setNotice({
+          type: nextStatus === 'verified' ? 'success' : 'info',
+          text: `Marked donation from ${donation.donorName} (₹${donation.amountInr}) as ${nextStatus.replace('_', ' ')}.`,
+        });
+      } catch (err) {
+        setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Failed to update donation status.' });
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [isCloudMode, verifiedAdmin, player, refreshAdminData],
+  );
+
   const resetSandbox = useCallback(() => {
     const fresh = createInitialSandboxState();
     setSandbox(fresh);
@@ -966,6 +1000,7 @@ export function useNumber20Store() {
     currentRoundPrediction,
     adminUsers,
     adminLogs,
+    donations: cloudDonations,
     allPredictions,
     pendingDraw,
     setPendingDraw,
@@ -985,6 +1020,7 @@ export function useNumber20Store() {
     publishResult,
     togglePlayerStatus,
     adjustPlayerPoints,
+    updateDonationStatus,
     refreshAdminData,
     resetSandbox,
   };

@@ -10,6 +10,7 @@ export type TransactionType =
   | 'admin_adjustment';
 
 export type NavTab = 'play' | 'history' | 'leaderboard' | 'profile' | 'admin';
+export type DonationStatus = 'pending_verification' | 'verified' | 'not_received';
 
 export interface UserProfile {
   uid: string;
@@ -103,10 +104,24 @@ export interface AdminLogEntry {
   actorId: string;
   actorEmail: string;
   action: string;
-  targetType: 'round' | 'result' | 'user' | 'wallet';
+  targetType: 'round' | 'result' | 'user' | 'wallet' | 'donation';
   targetId: string;
   details: string;
   createdAtMs: number;
+}
+
+export interface DonationRecord {
+  donationId: string;
+  donorName: string;
+  amountInr: number;
+  utrReference: string;
+  note?: string;
+  status: DonationStatus;
+  submittedByUid?: string;
+  verifiedBy?: string;
+  verifiedAtMs?: number;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface ProofVerificationResult {

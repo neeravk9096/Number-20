@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Award, History, LayoutGrid, Shield, User, X } from 'lucide-react';
+import { ArrowLeft, Award, Heart, History, LayoutGrid, Shield, User, X } from 'lucide-react';
 import { BrandCrest } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TitleScreen } from './components/TitleScreen';
@@ -9,6 +9,7 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { ProfileView } from './components/ProfileView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminRouteGuard } from './components/AdminRouteGuard';
+import { DonateView } from './components/DonateView';
 import { RevealModal } from './components/RevealModal';
 import { useNumber20Store } from './hooks/useNumber20Store';
 import { playRevealTone } from './lib/sound';
@@ -26,15 +27,24 @@ function isAdminPathname(pathname: string): boolean {
   return pathname.replace(/\/+$/, '') === '/admin';
 }
 
+function isDonatePathname(pathname: string): boolean {
+  return pathname.replace(/\/+$/, '') === '/donate';
+}
+
 function Number20App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return isAdminPathname(window.location.pathname);
   });
+  const [isDonateRoute, setIsDonateRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return isDonatePathname(window.location.pathname);
+  });
   const [entered, setEntered] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return (
       isAdminPathname(window.location.pathname) ||
+      isDonatePathname(window.location.pathname) ||
       new URLSearchParams(window.location.search).get('autostart') === '1'
     );
   });
@@ -47,8 +57,10 @@ function Number20App() {
   useEffect(() => {
     const handlePopState = () => {
       const onAdmin = isAdminPathname(window.location.pathname);
+      const onDonate = isDonatePathname(window.location.pathname);
       setIsAdminRoute(onAdmin);
-      if (onAdmin) {
+      setIsDonateRoute(onDonate);
+      if (onAdmin || onDonate) {
         setEntered(true);
       }
     };
@@ -57,8 +69,14 @@ function Number20App() {
   }, []);
 
   useEffect(() => {
-    document.body.dataset.state = isAdminRoute ? 'admin' : entered ? 'playing' : 'title';
-  }, [entered, isAdminRoute]);
+    document.body.dataset.state = isAdminRoute
+      ? 'admin'
+      : isDonateRoute
+        ? 'donate'
+        : entered
+          ? 'playing'
+          : 'title';
+  }, [entered, isAdminRoute, isDonateRoute]);
 
   useEffect(() => {
     if (store.latestReveal) {
@@ -69,20 +87,34 @@ function Number20App() {
     }
   }, [store.latestReveal]);
 
+  const openDonate = useCallback(() => {
+    if (typeof window !== 'undefined' && !isDonatePathname(window.location.pathname)) {
+      window.history.pushState({}, '', '/donate');
+    }
+    setIsAdminRoute(false);
+    setIsDonateRoute(true);
+    setEntered(true);
+  }, []);
+
   const navigateTo = useCallback((tab: NavTab) => {
     if (tab === 'admin') {
       if (typeof window !== 'undefined' && !isAdminPathname(window.location.pathname)) {
         window.history.pushState({}, '', '/admin');
       }
+      setIsDonateRoute(false);
       setIsAdminRoute(true);
       setEntered(true);
       return;
     }
 
-    if (typeof window !== 'undefined' && isAdminPathname(window.location.pathname)) {
+    if (
+      typeof window !== 'undefined' &&
+      (isAdminPathname(window.location.pathname) || isDonatePathname(window.location.pathname))
+    ) {
       window.history.pushState({}, '', '/');
     }
     setIsAdminRoute(false);
+    setIsDonateRoute(false);
     setActiveTab(tab);
     setEntered(true);
   }, []);
@@ -174,6 +206,7 @@ function Number20App() {
               publicProfiles={store.leaderboard}
               predictions={store.allPredictions}
               adminLogs={store.adminLogs}
+              donations={store.donations}
               pendingDraw={store.pendingDraw}
               busyAction={store.busyAction}
               onRefreshAdmin={store.refreshAdminData}
@@ -183,10 +216,20 @@ function Number20App() {
               onPublishResult={store.publishResult}
               onToggleUserStatus={store.togglePlayerStatus}
               onAdjustPoints={store.adjustPlayerPoints}
+              onUpdateDonationStatus={store.updateDonationStatus}
             />
           </main>
         </div>
       </AdminRouteGuard>
+    );
+  }
+
+  if (isDonateRoute) {
+    return (
+      <DonateView
+        currentUserUid={store.firebaseUser?.uid}
+        onReturnHome={() => navigateTo('play')}
+      />
     );
   }
 
@@ -198,6 +241,7 @@ function Number20App() {
           await store.signInWithGoogle();
           setEntered(true);
         }}
+        onOpenDonate={openDonate}
         isSignedIn={store.isCloudMode}
         authBusy={store.authBusy}
       />
@@ -240,7 +284,17 @@ function Number20App() {
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openDonate}
+              aria-label="Donate / Community Help"
+              title="Donate / Community Help"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border border-white/10 bg-[#14101E] text-xs font-medium text-[#C4B5FD] hover:text-[#F5DF96] hover:border-[#D4AF37]/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Heart className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span className="hidden sm:inline">Donate</span>
+            </button>
             {store.isCloudMode ? (
               <button
                 type="button"
@@ -333,9 +387,18 @@ function Number20App() {
 
       {/* Quiet Desktop Footer */}
       <footer className="hidden md:block border-t border-white/6 py-5 px-8 text-xs text-[#7D7394]">
-        <div className="w-full max-w-6xl mx-auto flex items-center justify-between">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-4">
           <span>NUMBER 20 · Predict. Play. Score.</span>
-          <span>Virtual points only · Independent project · No real-money prizes</span>
+          <div className="flex items-center gap-5">
+            <span>Virtual points only · Independent project · No real-money prizes</span>
+            <button
+              type="button"
+              onClick={openDonate}
+              className="text-[#C4B5FD] hover:text-[#F5DF96] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Donate / Community Help
+            </button>
+          </div>
         </div>
       </footer>
 

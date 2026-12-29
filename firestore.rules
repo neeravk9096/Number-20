@@ -133,10 +133,26 @@ service cloud.firestore {
         && isValidId(data.actorId)
         && data.actorEmail is string && data.actorEmail.size() <= 120
         && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
-        && data.targetType in ['round', 'result', 'user', 'wallet']
+        && data.targetType in ['round', 'result', 'user', 'wallet', 'donation']
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
         && data.details is string && data.details.size() <= 400
         && data.createdAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['donationId', 'donorName', 'amountInr', 'utrReference', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['donationId', 'donorName', 'amountInr', 'utrReference', 'note', 'status', 'submittedByUid', 'verifiedBy', 'verifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.donationId) && data.donationId.size() >= 6 && data.donationId.size() <= 80
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 60
+        && data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 1000000
+        && data.utrReference is string && data.utrReference.size() >= 4 && data.utrReference.size() <= 64 && data.utrReference.matches('^[a-zA-Z0-9._\\-]+$')
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.status in ['pending_verification', 'verified', 'not_received']
+        && (!('submittedByUid' in data) || isValidId(data.submittedByUid))
+        && (!('verifiedBy' in data) || isValidId(data.verifiedBy))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Admin Markers (Locked) ---
@@ -380,6 +396,35 @@ service cloud.firestore {
         && incoming().actorId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // --- Voluntary Community Drive Donations (Completely Separate From Game) ---
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().donationId == donationId
+        && incoming().status == 'pending_verification'
+        && !('verifiedBy' in incoming())
+        && !('verifiedAt' in incoming())
+        && (!('submittedByUid' in incoming()) || (isSignedIn() && incoming().submittedByUid == request.auth.uid))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().donationId == existing().donationId
+        && incoming().donorName == existing().donorName
+        && incoming().amountInr == existing().amountInr
+        && incoming().utrReference == existing().utrReference
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['verified', 'not_received']
+        && incoming().verifiedBy == request.auth.uid
+        && incoming().verifiedAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedBy', 'verifiedAt', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

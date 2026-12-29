@@ -5,13 +5,14 @@ import { TitleLockupSvg } from './BrandMark';
 interface TitleScreenProps {
   onStart: () => void;
   onSignIn: () => void;
+  onOpenDonate?: () => void;
   isSignedIn: boolean;
   authBusy: boolean;
 }
 
 const TITLE_BG_SRC = '/src/assets/images/title_bg_1798548342659.jpg';
 
-export function TitleScreen({ onStart, onSignIn, isSignedIn, authBusy }: TitleScreenProps) {
+export function TitleScreen({ onStart, onSignIn, onOpenDonate, isSignedIn, authBusy }: TitleScreenProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -95,7 +96,18 @@ export function TitleScreen({ onStart, onSignIn, isSignedIn, authBusy }: TitleSc
 
       <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 lg:px-12 pb-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#8D83A1]">
         <p>Click or tap a card (1–20) · Enter to Start · Virtual Points Only</p>
-        <p>No real-money deposits or cash prizes</p>
+        <div className="flex items-center gap-4">
+          <span>No real-money deposits or cash prizes</span>
+          {onOpenDonate && (
+            <button
+              type="button"
+              onClick={onOpenDonate}
+              className="text-[#C4B5FD] hover:text-[#F5DF96] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Donate / Community Help
+            </button>
+          )}
+        </div>
       </footer>
     </main>
   );

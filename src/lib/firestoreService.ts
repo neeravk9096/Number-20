@@ -28,6 +28,8 @@ import { isAuthorizedAdminEmail } from './adminConfig';
 import type {
   AccountStatus,
   AdminLogEntry,
+  DonationRecord,
+  DonationStatus,
   GameRound,
   PredictionRecord,
   PublicPlayerProfile,
@@ -702,3 +704,98 @@ export async function fetchRecentAdminLogs(): Promise<AdminLogEntry[]> {
     handleFirestoreError(error, OperationType.LIST, 'admin_logs');
   }
 }
+
+export function mapDonationDoc(data: Record<string, unknown>): DonationRecord {
+  const status: DonationStatus =
+    data.status === 'verified' || data.status === 'not_received'
+      ? data.status
+      : 'pending_verification';
+  return {
+    donationId: String(data.donationId || ''),
+    donorName: String(data.donorName || 'Anonymous'),
+    amountInr: Number(data.amountInr ?? 0),
+    utrReference: String(data.utrReference || ''),
+    note: typeof data.note === 'string' ? data.note : undefined,
+    status,
+    submittedByUid: typeof data.submittedByUid === 'string' ? data.submittedByUid : undefined,
+    verifiedBy: typeof data.verifiedBy === 'string' ? data.verifiedBy : undefined,
+    verifiedAtMs: data.verifiedAt ? tsToMs(data.verifiedAt) : undefined,
+    createdAtMs: tsToMs(data.createdAt),
+    updatedAtMs: tsToMs(data.updatedAt),
+  };
+}
+
+export async function submitDonationNoteInFirestore(params: {
+  donorName: string;
+  amountInr: number;
+  utrReference: string;
+  note?: string;
+  submittedByUid?: string;
+}): Promise<string> {
+  const rand = Math.floor(Math.random() * 1e9)
+    .toString(36)
+    .padStart(6, '0');
+  const donationId = `don_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const path = `donations/${donationId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      donationId,
+      donorName: params.donorName.trim().slice(0, 60) || 'Anonymous',
+      amountInr: params.amountInr,
+      utrReference: params.utrReference.trim().slice(0, 64),
+      status: 'pending_verification',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanNote = (params.note || '').trim().slice(0, 200);
+    if (cleanNote) payload.note = cleanNote;
+    if (params.submittedByUid) payload.submittedByUid = params.submittedByUid;
+
+    await setDoc(doc(db, path), payload);
+    return donationId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchRecentDonationsForAdmin(): Promise<DonationRecord[]> {
+  try {
+    const q = query(collection(db, 'donations'), orderBy('createdAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapDonationDoc(d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'donations');
+  }
+}
+
+export async function updateDonationStatusInFirestore(params: {
+  donation: DonationRecord;
+  nextStatus: 'verified' | 'not_received';
+  actor: UserProfile;
+}): Promise<void> {
+  const logId = `log_don_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const donationPath = `donations/${params.donation.donationId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, donationPath), {
+      status: params.nextStatus,
+      verifiedBy: params.actor.uid,
+      verifiedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'admin_logs', logId), {
+      logId,
+      actorId: params.actor.uid,
+      actorEmail: params.actor.email,
+      action: params.nextStatus === 'verified' ? 'VERIFY_DONATION' : 'MARK_DONATION_NOT_RECEIVED',
+      targetType: 'donation',
+      targetId: params.donation.donationId,
+      details: `Marked ${params.donation.donorName} (₹${params.donation.amountInr}, Ref: ${params.donation.utrReference}) as ${params.nextStatus}`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, donationPath);
+  }
+}
+

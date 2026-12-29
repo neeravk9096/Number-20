@@ -8,12 +8,14 @@ import {
   RefreshCw,
   UserCheck,
   UserX,
+  XCircle,
 } from 'lucide-react';
 import { ALL_NUMBERS, summarizeDistribution } from '../lib/gameRules';
 import type { DrawResponse } from '../lib/rngClient';
 import type {
   AccountStatus,
   AdminLogEntry,
+  DonationRecord,
   GameRound,
   PredictionRecord,
   PublicPlayerProfile,
@@ -28,6 +30,7 @@ interface AdminDashboardProps {
   publicProfiles: PublicPlayerProfile[];
   predictions: PredictionRecord[];
   adminLogs: AdminLogEntry[];
+  donations: DonationRecord[];
   pendingDraw: DrawResponse | null;
   busyAction: string | null;
   onRefreshAdmin: (roundId?: string) => void;
@@ -44,9 +47,10 @@ interface AdminDashboardProps {
   onPublishResult: (round: GameRound, draw: DrawResponse) => Promise<boolean>;
   onToggleUserStatus: (target: UserProfile, status: AccountStatus) => Promise<void>;
   onAdjustPoints: (target: UserProfile, amount: number, note: string) => Promise<void>;
+  onUpdateDonationStatus: (donation: DonationRecord, nextStatus: 'verified' | 'not_received') => Promise<void>;
 }
 
-type AdminSection = 'rounds' | 'players' | 'logs';
+type AdminSection = 'rounds' | 'players' | 'donations' | 'logs';
 
 export function AdminDashboard({
   isCloudMode,
@@ -56,6 +60,7 @@ export function AdminDashboard({
   publicProfiles,
   predictions,
   adminLogs,
+  donations,
   pendingDraw,
   busyAction,
   onRefreshAdmin,
@@ -65,6 +70,7 @@ export function AdminDashboard({
   onPublishResult,
   onToggleUserStatus,
   onAdjustPoints,
+  onUpdateDonationStatus,
 }: AdminDashboardProps) {
   const [section, setSection] = useState<AdminSection>('rounds');
   const [selectedRoundId, setSelectedRoundId] = useState<string>(rounds[0]?.roundId || '');
@@ -177,7 +183,7 @@ export function AdminDashboard({
       </section>
 
       {/* Section Tabs */}
-      <div className="flex items-center gap-1 p-1 rounded-lg bg-[#14101D] border border-white/8 w-fit" role="tablist">
+      <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#14101D] border border-white/8 w-fit" role="tablist">
         <button
           type="button"
           role="tab"
@@ -187,7 +193,7 @@ export function AdminDashboard({
             section === 'rounds' ? 'bg-[#6D28D9] text-white' : 'text-[#B8B0C8] hover:text-[#F5F2FA]'
           }`}
         >
-          Rounds & Draws
+          Rounds &amp; Draws
         </button>
         <button
           type="button"
@@ -199,6 +205,17 @@ export function AdminDashboard({
           }`}
         >
           Players ({users.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'donations'}
+          onClick={() => setSection('donations')}
+          className={`px-4 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            section === 'donations' ? 'bg-[#6D28D9] text-white' : 'text-[#B8B0C8] hover:text-[#F5F2FA]'
+          }`}
+        >
+          Donations ({donations.length})
         </button>
         <button
           type="button"
@@ -598,6 +615,123 @@ export function AdminDashboard({
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {section === 'donations' && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-[#110E18] border border-white/8 p-4 space-y-1">
+              <div className="text-xs text-[#9D93B2]">Pending Verification</div>
+              <div className="font-mono text-2xl font-semibold text-[#E8C964] tabular-nums">
+                {donations.filter((d) => d.status === 'pending_verification').length}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-[#110E18] border border-white/8 p-4 space-y-1">
+              <div className="text-xs text-[#9D93B2]">Verified Total (INR)</div>
+              <div className="font-mono text-2xl font-semibold text-[#A7F3D0] tabular-nums">
+                ₹
+                {donations
+                  .filter((d) => d.status === 'verified')
+                  .reduce((sum, d) => sum + d.amountInr, 0)
+                  .toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-[#110E18] border border-white/8 p-4 space-y-1">
+              <div className="text-xs text-[#9D93B2]">Total Donor Notes</div>
+              <div className="font-mono text-2xl font-semibold text-[#F5F2FA] tabular-nums">
+                {donations.length}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#110E18] border border-white/8 overflow-hidden">
+            {donations.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#9D93B2]">
+                No donor record notes submitted yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-white/8 text-[#9D93B2]">
+                      <th className="py-3 px-4 font-medium">Donor</th>
+                      <th className="py-3 px-4 font-medium">Amount</th>
+                      <th className="py-3 px-4 font-medium">UTR / Ref ID</th>
+                      <th className="py-3 px-4 font-medium">Note</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-4 font-medium">Submitted</th>
+                      <th className="py-3 px-4 font-medium text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/6">
+                    {donations.map((d) => (
+                      <tr key={d.donationId} className="hover:bg-[#181422]/60">
+                        <td className="py-3 px-4 text-[#F5F2FA] font-medium whitespace-nowrap">
+                          {d.donorName}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[#F5DF96] whitespace-nowrap tabular-nums">
+                          ₹{d.amountInr.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[#C4B5FD] whitespace-nowrap">
+                          {d.utrReference}
+                        </td>
+                        <td className="py-3 px-4 text-[#B8B0C8] max-w-[200px] truncate">
+                          {d.note || '—'}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-block font-mono text-[11px] px-2 py-0.5 rounded-md border ${
+                              d.status === 'verified'
+                                ? 'bg-[#13261E] border-[#34D399]/35 text-[#A7F3D0]'
+                                : d.status === 'not_received'
+                                  ? 'bg-[#3B1520] border-[#F87171]/35 text-[#FCA5A5]'
+                                  : 'bg-[#261E0F] border-[#D4AF37]/40 text-[#F5DF96]'
+                            }`}
+                          >
+                            {d.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-[#8D83A1] whitespace-nowrap">
+                          {new Date(d.createdAtMs).toLocaleString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyAction === `donation-${d.donationId}` || d.status === 'verified'}
+                              onClick={() => onUpdateDonationStatus(d, 'verified')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#34D399]/35 text-[#A7F3D0] hover:bg-[#13261E]/70 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              Verify
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyAction === `donation-${d.donationId}` || d.status === 'not_received'}
+                              onClick={() => onUpdateDonationStatus(d, 'not_received')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#F87171]/35 text-[#FCA5A5] hover:bg-[#3B1520]/70 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <XCircle className="w-3 h-3" />
+                              Not received
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-[#7D7394]">
+            Donation records are strictly separate from game wallets, predictions, and rankings. Every status change is recorded in Audit Logs.
+          </p>
         </section>
       )}
 
