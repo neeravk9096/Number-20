@@ -1,0 +1,176 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private player account profile with PII strictly isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^N20-[A-Z0-9]{4,12}$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerId", "displayName", "email", "role", "status", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII player projection for the public leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^N20-[A-Z0-9]{4,12}$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "balance": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "totalPredictions": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerId", "displayName", "balance", "wins", "totalPredictions", "streak", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Virtual points balance ledger entry per player. No real money.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balance": { "type": "integer" },
+        "totalEarned": { "type": "integer" },
+        "totalStaked": { "type": "integer" },
+        "lastTxId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "balance", "totalEarned", "totalStaked", "updatedAt"]
+    },
+    "Round": {
+      "title": "Round",
+      "description": "A single numbered prediction round (1 through 20) with cryptographic pre-commitment.",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["scheduled", "open", "locked", "drawn", "published"] },
+        "durationSeconds": { "type": "integer" },
+        "minStake": { "type": "integer" },
+        "maxStake": { "type": "integer" },
+        "opensAtMs": { "type": "integer" },
+        "closesAtMs": { "type": "integer" },
+        "commitHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "totalPredictions": { "type": "integer" },
+        "totalPool": { "type": "integer" },
+        "winningNumber": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundId", "label", "status", "durationSeconds", "minStake", "maxStake", "opensAtMs", "closesAtMs", "commitHash", "totalPredictions", "totalPool", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Prediction": {
+      "title": "Prediction",
+      "description": "Single player prediction per round keyed deterministically as {roundId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "predictionId": { "type": "string", "minLength": 5, "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roundId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "minLength": 5, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "chosenNumber": { "type": "integer" },
+        "stake": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "won", "adjacent", "lost"] },
+        "pointsAwarded": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["predictionId", "roundId", "userId", "playerId", "displayName", "chosenNumber", "stake", "status", "pointsAwarded", "createdAt", "updatedAt"]
+    },
+    "Result": {
+      "title": "Result",
+      "description": "Immutable provably fair round result with revealed server seed and HMAC proof.",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "winningNumber": { "type": "integer" },
+        "commitHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "serverSeed": { "type": "string", "minLength": 32, "maxLength": 128, "pattern": "^[a-f0-9]+$" },
+        "clientNonce": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "digest": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "algorithm": { "type": "string", "enum": ["HMAC-SHA256-MOD20"] },
+        "publishedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundId", "winningNumber", "commitHash", "serverSeed", "clientNonce", "digest", "algorithm", "publishedBy", "publishedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Append-only virtual points transaction record.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roundId": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["starter_grant", "prediction_stake", "exact_win", "adjacent_win", "admin_adjustment"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "userId", "type", "amount", "balanceAfter", "note", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable append-only audit trail for every administrative action.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "targetType": { "type": "string", "enum": ["round", "result", "user", "wallet"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorId", "actorEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private player accounts and roles; email PII isolated to owner and admin."
+    },
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII player leaderboard projections."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Virtual points wallet per player."
+    },
+    "/rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/Round" },
+      "description": "Game rounds with pre-committed SHA-256 hash and lifecycle state."
+    },
+    "/predictions/{predictionId}": {
+      "schema": { "$ref": "#/entities/Prediction" },
+      "description": "Single prediction per player per round (ID: {roundId}_{userId})."
+    },
+    "/results/{roundId}": {
+      "schema": { "$ref": "#/entities/Result" },
+      "description": "Immutable verifiable winning results and cryptographic proofs."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Append-only virtual point ledger entries."
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Append-only audit trail for administrative operations."
+    }
+  }
+}

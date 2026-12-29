@@ -1,0 +1,6 @@
+{
+  "name": "NUMBER 20",
+  "description": "Predict. Play. Score. A standalone, provably fair number prediction game powered by virtual points.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

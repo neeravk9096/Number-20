@@ -1,0 +1,385 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'nirmalk9097@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'playerId', 'displayName', 'email', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'playerId', 'displayName', 'email', 'role', 'status', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.playerId is string && data.playerId.size() >= 5 && data.playerId.size() <= 24 && data.playerId.matches('^N20-[A-Z0-9]{4,12}$')
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.role in ['player', 'admin']
+        && data.status in ['active', 'suspended']
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'playerId', 'displayName', 'balance', 'wins', 'totalPredictions', 'streak', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'playerId', 'displayName', 'balance', 'wins', 'totalPredictions', 'streak', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.playerId is string && data.playerId.size() >= 5 && data.playerId.size() <= 24 && data.playerId.matches('^N20-[A-Z0-9]{4,12}$')
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40
+        && data.balance is int && data.balance >= 0 && data.balance <= 100000000
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.totalPredictions is int && data.totalPredictions >= 0 && data.totalPredictions <= 1000000
+        && data.streak is int && data.streak >= 0 && data.streak <= 100000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['uid', 'balance', 'totalEarned', 'totalStaked', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'balance', 'totalEarned', 'totalStaked', 'lastTxId', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.balance is int && data.balance >= 0 && data.balance <= 100000000
+        && data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 100000000
+        && data.totalStaked is int && data.totalStaked >= 0 && data.totalStaked <= 100000000
+        && (!('lastTxId' in data) || isValidId(data.lastTxId))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRound(data) {
+      return data.keys().hasAll(['roundId', 'label', 'status', 'durationSeconds', 'minStake', 'maxStake', 'opensAtMs', 'closesAtMs', 'commitHash', 'totalPredictions', 'totalPool', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roundId', 'label', 'status', 'durationSeconds', 'minStake', 'maxStake', 'opensAtMs', 'closesAtMs', 'commitHash', 'totalPredictions', 'totalPool', 'winningNumber', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.roundId) && data.roundId.size() >= 4 && data.roundId.size() <= 40
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 64
+        && data.status in ['scheduled', 'open', 'locked', 'drawn', 'published']
+        && data.durationSeconds is int && data.durationSeconds >= 15 && data.durationSeconds <= 86400
+        && data.minStake is int && data.minStake >= 1 && data.minStake <= 10000
+        && data.maxStake is int && data.maxStake >= data.minStake && data.maxStake <= 50000
+        && data.opensAtMs is int && data.opensAtMs > 0
+        && data.closesAtMs is int && data.closesAtMs > data.opensAtMs
+        && isValidHex64(data.commitHash)
+        && data.totalPredictions is int && data.totalPredictions >= 0 && data.totalPredictions <= 1000000
+        && data.totalPool is int && data.totalPool >= 0 && data.totalPool <= 1000000000
+        && (!('winningNumber' in data) || (data.winningNumber is int && data.winningNumber >= 1 && data.winningNumber <= 20))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrediction(data) {
+      return data.keys().hasAll(['predictionId', 'roundId', 'userId', 'playerId', 'displayName', 'chosenNumber', 'stake', 'status', 'pointsAwarded', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['predictionId', 'roundId', 'userId', 'playerId', 'displayName', 'chosenNumber', 'stake', 'status', 'pointsAwarded', 'createdAt', 'updatedAt'])
+        && isValidId(data.predictionId)
+        && isValidId(data.roundId) && data.roundId.size() >= 4 && data.roundId.size() <= 40
+        && isValidId(data.userId)
+        && data.playerId is string && data.playerId.size() >= 5 && data.playerId.size() <= 24
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.chosenNumber is int && data.chosenNumber >= 1 && data.chosenNumber <= 20
+        && data.stake is int && data.stake >= 1 && data.stake <= 50000
+        && data.status in ['pending', 'won', 'adjacent', 'lost']
+        && data.pointsAwarded is int && data.pointsAwarded >= 0 && data.pointsAwarded <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResult(data) {
+      return data.keys().hasAll(['roundId', 'winningNumber', 'commitHash', 'serverSeed', 'clientNonce', 'digest', 'algorithm', 'publishedBy', 'publishedAt'])
+        && data.keys().hasOnly(['roundId', 'winningNumber', 'commitHash', 'serverSeed', 'clientNonce', 'digest', 'algorithm', 'publishedBy', 'publishedAt'])
+        && isValidId(data.roundId) && data.roundId.size() >= 4 && data.roundId.size() <= 40
+        && data.winningNumber is int && data.winningNumber >= 1 && data.winningNumber <= 20
+        && isValidHex64(data.commitHash)
+        && data.serverSeed is string && data.serverSeed.size() >= 32 && data.serverSeed.size() <= 128 && data.serverSeed.matches('^[a-f0-9]+$')
+        && data.clientNonce is string && data.clientNonce.size() >= 1 && data.clientNonce.size() <= 64
+        && isValidHex64(data.digest)
+        && data.algorithm == 'HMAC-SHA256-MOD20'
+        && isValidId(data.publishedBy)
+        && data.publishedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['txId', 'userId', 'type', 'amount', 'balanceAfter', 'note', 'createdAt'])
+        && data.keys().hasOnly(['txId', 'userId', 'roundId', 'type', 'amount', 'balanceAfter', 'note', 'createdAt'])
+        && isValidId(data.txId) && data.txId.size() >= 4 && data.txId.size() <= 128
+        && isValidId(data.userId)
+        && (!('roundId' in data) || (data.roundId is string && data.roundId.size() <= 40))
+        && data.type in ['starter_grant', 'prediction_stake', 'exact_win', 'adjacent_win', 'admin_adjustment']
+        && data.amount is int && data.amount >= -500000 && data.amount <= 1000000
+        && data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 100000000
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['logId', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.logId) && data.logId.size() >= 4 && data.logId.size() <= 128
+        && isValidId(data.actorId)
+        && data.actorEmail is string && data.actorEmail.size() <= 120
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.targetType in ['round', 'result', 'user', 'wallet']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    // --- Admin Markers (Locked) ---
+    match /admins/{adminUid} {
+      allow read, write: if false;
+    }
+
+    // --- Admin-Only Settings & Analytics ---
+    match /settings/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /analytics/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // --- Users (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'player'
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().playerId == existing().playerId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'displayName', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Public Leaderboard Profiles (No PII) ---
+    match /public_profiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == userId
+        && incoming().balance == 1000
+        && incoming().wins == 0
+        && incoming().totalPredictions == 0
+        && incoming().streak == 0
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().playerId == existing().playerId
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().wins == existing().wins
+            && incoming().streak == existing().streak
+            && (
+              (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+              || (incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalPredictions', 'updatedAt'])
+                  && incoming().balance < existing().balance
+                  && incoming().totalPredictions == existing().totalPredictions + 1
+                  && incoming().balance == getAfter(/databases/$(database)/documents/wallets/$(userId)).data.balance)
+            ))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'wins', 'totalPredictions', 'streak', 'displayName', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Wallets (Virtual Points Only) ---
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidWallet(incoming())
+        && incoming().uid == userId
+        && incoming().balance == 1000
+        && incoming().totalEarned == 1000
+        && incoming().totalStaked == 0
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidWallet(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().totalEarned == existing().totalEarned
+            && incoming().balance < existing().balance
+            && incoming().totalStaked == existing().totalStaked + (existing().balance - incoming().balance)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalStaked', 'lastTxId', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalEarned', 'lastTxId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Rounds ---
+    match /rounds/{roundId} {
+      allow get: if isValidId(roundId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(roundId)
+        && isValidRound(incoming())
+        && incoming().roundId == roundId
+        && incoming().createdBy == request.auth.uid
+        && incoming().status in ['scheduled', 'open']
+        && incoming().totalPredictions == 0
+        && incoming().totalPool == 0
+        && !('winningNumber' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(roundId)
+        && isValidRound(incoming())
+        && existing().status != 'published'
+        && incoming().roundId == existing().roundId
+        && incoming().commitHash == existing().commitHash
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'opensAtMs', 'closesAtMs', 'winningNumber', 'updatedAt'])
+            && (incoming().status != 'published' || existsAfter(/databases/$(database)/documents/results/$(roundId))))
+          || (isSignedIn()
+            && existing().status == 'open'
+            && incoming().status == 'open'
+            && incoming().totalPredictions == existing().totalPredictions + 1
+            && incoming().totalPool > existing().totalPool
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalPredictions', 'totalPool', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/predictions/$(roundId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/predictions/$(roundId + '_' + request.auth.uid)))
+        );
+      allow delete: if false;
+    }
+
+    // --- Predictions (One Per Player Per Round via Deterministic ID) ---
+    match /predictions/{predictionId} {
+      allow get: if isValidId(predictionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(predictionId)
+        && isValidPrediction(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().predictionId == predictionId
+        && predictionId == incoming().roundId + '_' + request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().pointsAwarded == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/rounds/$(incoming().roundId)).data.status == 'open'
+        && incoming().stake >= get(/databases/$(database)/documents/rounds/$(incoming().roundId)).data.minStake
+        && incoming().stake <= get(/databases/$(database)/documents/rounds/$(incoming().roundId)).data.maxStake
+        && getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance
+           == get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balance - incoming().stake;
+      allow update: if isAdmin()
+        && isValidId(predictionId)
+        && isValidPrediction(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['won', 'adjacent', 'lost']
+        && incoming().predictionId == existing().predictionId
+        && incoming().roundId == existing().roundId
+        && incoming().userId == existing().userId
+        && incoming().chosenNumber == existing().chosenNumber
+        && incoming().stake == existing().stake
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pointsAwarded', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/rounds/$(existing().roundId)).data.status == 'published';
+      allow delete: if false;
+    }
+
+    // --- Results (Immutable Once Published — Zero Manipulation) ---
+    match /results/{roundId} {
+      allow get: if isValidId(roundId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin()
+        && isValidId(roundId)
+        && isValidResult(incoming())
+        && incoming().roundId == roundId
+        && incoming().publishedBy == request.auth.uid
+        && incoming().publishedAt == request.time
+        && get(/databases/$(database)/documents/rounds/$(roundId)).data.status in ['locked', 'drawn']
+        && incoming().commitHash == get(/databases/$(database)/documents/rounds/$(roundId)).data.commitHash;
+      allow update, delete: if false;
+    }
+
+    // --- Transactions (Append-Only Ledger) ---
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().txId == txId
+        && incoming().createdAt == request.time
+        && (
+          (incoming().userId == request.auth.uid
+            && txId == 'grant_' + request.auth.uid
+            && incoming().type == 'starter_grant'
+            && incoming().amount == 1000
+            && incoming().balanceAfter == 1000)
+          || (incoming().userId == request.auth.uid
+            && incoming().type == 'prediction_stake'
+            && incoming().amount < 0)
+          || (isAdmin()
+            && incoming().type in ['exact_win', 'adjacent_win', 'admin_adjustment'])
+        );
+      allow update, delete: if false;
+    }
+
+    // --- Admin Audit Logs (Append-Only) ---
+    match /admin_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminLog(incoming())
+        && incoming().logId == logId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
